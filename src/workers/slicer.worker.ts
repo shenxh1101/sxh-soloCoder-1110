@@ -17,9 +17,6 @@ self.onmessage = (e: MessageEvent<SlicerRequest>) => {
     const vertsArr = new Float32Array(vertices);
     const trisArr = new Uint32Array(triangles);
 
-    const scaledMinZ = minZ * modelScale;
-    const scaledMaxZ = maxZ * modelScale;
-
     const triData = extractTrianglesFromSTL(vertsArr, trisArr);
 
     const scaledTriangles = triData.map((t) => ({
@@ -28,8 +25,17 @@ self.onmessage = (e: MessageEvent<SlicerRequest>) => {
       v2: [t.v2[0] * modelScale, t.v2[1] * modelScale, t.v2[2] * modelScale] as [number, number, number],
     }));
 
+    const scaledMinZ = minZ * modelScale;
+    const scaledMaxZ = maxZ * modelScale;
+
     const slices = sliceModel(scaledTriangles, layerHeight, scaledMinZ, scaledMaxZ);
 
-    self.postMessage({ type: 'sliceComplete', slices, totalLayers: slices.length });
+    const offset = -scaledMinZ;
+    const relativeSlices = slices.map((s) => ({
+      ...s,
+      height: s.height + offset,
+    }));
+
+    self.postMessage({ type: 'sliceComplete', slices: relativeSlices, totalLayers: relativeSlices.length });
   }
 };

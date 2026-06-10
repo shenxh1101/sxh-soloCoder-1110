@@ -7,6 +7,7 @@ export function PrintModel() {
   const stlModel = usePrintStore((s) => s.stlModel)
   const status = usePrintStore((s) => s.status)
   const modelScale = usePrintStore((s) => s.modelScale)
+  const modelOffsetY = usePrintStore((s) => s.modelOffsetY)
   const platformHeight = usePrintStore((s) => s.platformHeight)
   const { gl } = useThree()
 
@@ -18,8 +19,8 @@ export function PrintModel() {
 
   const clipPlane = useMemo(() => {
     if (!isPrinting) return null
-    return new THREE.Plane(new THREE.Vector3(0, -1, 0), platformHeight)
-  }, [isPrinting, platformHeight])
+    return new THREE.Plane(new THREE.Vector3(0, -1, 0), platformHeight - modelOffsetY)
+  }, [isPrinting, platformHeight, modelOffsetY])
 
   const geometry = useMemo(() => {
     if (!stlModel) return null
@@ -74,7 +75,7 @@ export function PrintModel() {
 
   if (showFullModel) {
     return (
-      <group scale={[modelScale, modelScale, modelScale]}>
+      <group position={[0, modelOffsetY, 0]} scale={[modelScale, modelScale, modelScale]}>
         <mesh geometry={geometry} castShadow receiveShadow>
           <meshStandardMaterial
             color="#7c4dff"
@@ -96,7 +97,7 @@ export function PrintModel() {
   }
 
   return (
-    <group scale={[modelScale, modelScale, modelScale]}>
+    <group position={[0, modelOffsetY, 0]} scale={[modelScale, modelScale, modelScale]}>
       <mesh geometry={geometry} castShadow>
         <meshStandardMaterial
           color="#7c4dff"

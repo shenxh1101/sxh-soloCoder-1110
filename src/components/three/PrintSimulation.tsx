@@ -31,17 +31,19 @@ export function PrintSimulation() {
     const layerHeight = store.layerHeight
     const totalLayers = store.totalLayers
     const curLayer = store.currentLayer
+    const modelOffsetY = store.modelOffsetY
 
     if (phaseRef.current === 'dip') {
       const curH = store.platformHeight
-      if (curH <= 0.001) {
-        store.setPlatformHeight(0)
+      const dipTarget = modelOffsetY
+      if (curH <= dipTarget + 0.001) {
+        store.setPlatformHeight(dipTarget)
         phaseRef.current = 'rising'
-        targetHRef.current = layerHeight
+        targetHRef.current = modelOffsetY + layerHeight
         store.setCurrentLayer(0)
         return
       }
-      store.setPlatformHeight(Math.max(0, curH - dt * 3 * speed))
+      store.setPlatformHeight(Math.max(dipTarget, curH - dt * 3 * speed))
       return
     }
 
@@ -73,7 +75,7 @@ export function PrintSimulation() {
           return
         }
 
-        targetHRef.current = layerHeight * (nextLayer + 1)
+        targetHRef.current = modelOffsetY + layerHeight * (nextLayer + 1)
         phaseRef.current = 'rising'
       }
     }

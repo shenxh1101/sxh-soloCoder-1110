@@ -5,6 +5,7 @@ import { usePrintStore } from '../../store/usePrintStore'
 export function SupportStructures() {
   const supports = usePrintStore((s) => s.supports)
   const supportsEnabled = usePrintStore((s) => s.supportsEnabled)
+  const modelOffsetY = usePrintStore((s) => s.modelOffsetY)
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const dummy = useMemo(() => new THREE.Object3D(), [])
   const dirVec = useMemo(() => new THREE.Vector3(), [])
@@ -32,7 +33,7 @@ export function SupportStructures() {
 
       dirVec.normalize()
 
-      dummy.position.set((bx + tx) / 2, (by + ty) / 2, (bz + tz) / 2)
+      dummy.position.set((bx + tx) / 2, modelOffsetY + (by + ty) / 2, (bz + tz) / 2)
       dummy.quaternion.setFromUnitVectors(upVec, dirVec)
 
       const avgRadius = (p.radius + p.tipRadius) / 2
@@ -44,14 +45,14 @@ export function SupportStructures() {
 
     meshRef.current.instanceMatrix.needsUpdate = true
     meshRef.current.count = count
-  }, [supports, supportsEnabled, count, dummy, dirVec, upVec])
+  }, [supports, supportsEnabled, count, dummy, dirVec, upVec, modelOffsetY])
 
   if (count === 0) return null
 
   return (
     <instancedMesh
       ref={meshRef}
-      args={[coneGeo, undefined, count]}
+      args={[coneGeo, undefined, Math.max(count, 1)]}
       frustumCulled={false}
     >
       <meshStandardMaterial

@@ -4,6 +4,7 @@ import { generateSupports } from '../utils/supportGenerator';
 
 interface PrintStore extends PrintJob {
   stlModel: STLModel | null;
+  modelOffsetY: number;
 
   setStlModel: (model: STLModel | null) => void;
   setSlices: (slices: LayerSlice[]) => void;
@@ -15,9 +16,11 @@ interface PrintStore extends PrintJob {
   setSupportDensity: (density: number) => void;
   setModelFileName: (name: string) => void;
   setModelScale: (scale: number) => void;
+  setModelOffsetY: (offset: number) => void;
   incrementLayer: () => void;
   reset: () => void;
   updateProgress: () => void;
+  refreshEstimatedTime: () => void;
   updateTime: (deltaMs: number) => void;
   startPrint: () => void;
   pausePrint: () => void;
@@ -55,14 +58,21 @@ const initialState: PrintJob = {
 export const usePrintStore = create<PrintStore>((set, get) => ({
   ...initialState,
   stlModel: null,
+  modelOffsetY: 0,
 
   setStlModel: (model) => set({ stlModel: model, modelLoaded: model !== null }),
 
-  setSlices: (slices) =>
+  setSlices: (slices) => {
+    const { speed } = get();
+    const totalLayers = slices.length;
+    const timePerLayer = 1.5 / speed;
+    const estimatedTimeRemaining = Math.round(totalLayers * timePerLayer);
     set({
       slices,
-      totalLayers: slices.length,
-    }),
+      totalLayers,
+      estimatedTimeRemaining,
+    });
+  },
 
   setSupports: (supports) => set({ supports }),
 
@@ -70,7 +80,17 @@ export const usePrintStore = create<PrintStore>((set, get) => ({
 
   setCurrentLayer: (layer) => set({ currentLayer: layer }),
 
-  setSpeed: (speed) => set({ speed }),
+  setSpeed: (speed) => {
+    const { totalLayers, currentLayer } = get();
+    if (totalLayers > 0) {
+      const remainingLayers = totalLayers - currentLayer;
+      const timePerLayer = 1.5 / speed;
+      const estimatedTimeRemaining = Math.round(remainingLayers * timePerLayer);
+      set({ speed, estimatedTimeRemaining });
+    } else {
+      set({ speed });
+    }
+  },
 
   setSupportsEnabled: (enabled) => set({ supportsEnabled: enabled }),
 
@@ -79,6 +99,8 @@ export const usePrintStore = create<PrintStore>((set, get) => ({
   setModelFileName: (name) => set({ modelFileName: name }),
 
   setModelScale: (scale) => set({ modelScale: scale }),
+
+  setModelOffsetY: (offset) => set({ modelOffsetY: offset }),
 
   incrementLayer: () => {
     const { currentLayer, totalLayers } = get();
@@ -91,6 +113,7 @@ export const usePrintStore = create<PrintStore>((set, get) => ({
     set({
       ...initialState,
       stlModel: null,
+      modelOffsetY: 0,
       platformHeight: 3,
       curingLayerIndex: -1,
       autoRotate: true,
@@ -98,7 +121,7 @@ export const usePrintStore = create<PrintStore>((set, get) => ({
   },
 
   updateProgress: () => {
-    const { currentLayer, totalLayers, slices, speed } = get();
+    const { currentLayer, totalLayers, speed } = get();
     if (totalLayers === 0) {
       set({ progress: 0, estimatedTimeRemaining: 0 });
       return;
@@ -111,6 +134,15 @@ export const usePrintStore = create<PrintStore>((set, get) => ({
     set({ progress, estimatedTimeRemaining });
   },
 
+  refreshEstimatedTime: () => {
+    const { totalLayers, currentLayer, speed } = get();
+    if (totalLayers === 0) return;
+    const remainingLayers = totalLayers - currentLayer;
+    const timePerLayer = 1.5 / speed;
+    const estimatedTimeRemaining = Math.round(remainingLayers * timePerLayer);
+    set({ estimatedTimeRemaining });
+  },
+
   updateTime: (deltaMs) => {
     const { status } = get();
     if (status === 'printing') {
@@ -119,15 +151,17 @@ export const usePrintStore = create<PrintStore>((set, get) => ({
   },
 
   startPrint: () => {
+    const { modelOffsetY } = get();
     set({
       status: 'printing',
       currentLayer: 0,
       progress: 0,
       elapsedTime: 0,
       startTime: Date.now(),
-      platformHeight: 0,
+      platformHeight: modelOffsetY,
       curingLayerIndex: -1,
     });
+    get().refreshEstimatedTime();
   },
 
   pausePrint: () => {
@@ -136,6 +170,7 @@ export const usePrintStore = create<PrintStore>((set, get) => ({
 
   resumePrint: () => {
     set({ status: 'printing' });
+    get().refreshEstimatedTime();
   },
 
   completePrint: () => {

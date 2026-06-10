@@ -37,7 +37,7 @@ export function generateSupports(
   if (slices.length < 2) return [];
 
   const supports: SupportPillar[] = [];
-  const minZ = slices[0].height - layerHeight / 2;
+  const baseZ = 0;
 
   const gridSpacing = 2 - density * 1.5;
   let supportId = 0;
@@ -76,7 +76,7 @@ export function generateSupports(
         const topZ = currentSlice.height;
         supports.push({
           id: `support_${supportId++}`,
-          basePosition: [x, y, minZ],
+          basePosition: [x, y, baseZ],
           topPosition: [x, y, topZ],
           radius: 0.15,
           tipRadius: 0.05,

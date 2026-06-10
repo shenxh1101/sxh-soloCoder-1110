@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useCallback } from 'react';
 import { Upload, Film, ChevronDown } from 'lucide-react';
+import GIF from 'gif.js';
 import { usePrintStore } from '../../store/usePrintStore';
 import { parseSTLFromFile } from '../../utils/stlParser';
-import { captureCanvasFrame, generateGifFromFrames } from '../../utils/gifExporter';
 import type { STLModel, LayerSlice } from '../../utils/types';
 
 function generateCubeModel(): STLModel {
@@ -210,6 +210,10 @@ function computeScale(bbox: STLModel['boundingBox']): number {
   return 2.5 / maxDim;
 }
 
+function computeOffsetY(bbox: STLModel['boundingBox'], scale: number): number {
+  return -(bbox.min[2] * scale);
+}
+
 function modelToTransferable(model: STLModel) {
   return {
     vertices: Array.from(model.vertices),
@@ -234,6 +238,7 @@ export default function TopToolbar() {
   const setStlModel = usePrintStore((s) => s.setStlModel);
   const setStatus = usePrintStore((s) => s.setStatus);
   const setModelScale = usePrintStore((s) => s.setModelScale);
+  const setModelOffsetY = usePrintStore((s) => s.setModelOffsetY);
   const setModelFileName = usePrintStore((s) => s.setModelFileName);
   const setSlices = usePrintStore((s) => s.setSlices);
   const regenerateSupports = usePrintStore((s) => s.regenerateSupports);
@@ -271,8 +276,10 @@ export default function TopToolbar() {
     const model = await parseSTLFromFile(file);
     if (!model) return;
     const scale = computeScale(model.boundingBox);
+    const offsetY = computeOffsetY(model.boundingBox, scale);
     setStlModel(model);
     setModelScale(scale);
+    setModelOffsetY(offsetY);
     setModelFileName(file.name);
     setStatus('ready');
     sliceWithWorker(model, scale);
@@ -288,14 +295,16 @@ export default function TopToolbar() {
     setPresetsOpen(false);
     const model = generator();
     const scale = computeScale(model.boundingBox);
+    const offsetY = computeOffsetY(model.boundingBox, scale);
     setStlModel(model);
     setModelScale(scale);
+    setModelOffsetY(offsetY);
     setModelFileName(`${label}.stl`);
     setStatus('ready');
     sliceWithWorker(model, scale);
   }
 
-  async function handleExportGif() {
+  const handleExportGif = useCallback(async () => {
     const canvas = document.querySelector('canvas');
     if (!canvas || status !== 'completed') return;
 
@@ -304,9 +313,13 @@ export default function TopToolbar() {
 
     const store = usePrintStore.getState();
     const layerCount = store.totalLayers;
-    const maxFrames = Math.min(layerCount, 60);
+    if (layerCount === 0) {
+      setExporting(false);
+      return;
+    }
+
+    const maxFrames = Math.min(layerCount, 100);
     const frameStep = Math.max(1, Math.floor(layerCount / maxFrames));
-    const frames: ImageData[] = [];
 
     const origLayer = store.currentLayer;
     const origStatus = store.status;
@@ -314,55 +327,83 @@ export default function TopToolbar() {
 
     store.setStatus('paused');
 
-    const width = canvas.width;
-    const height = canvas.height;
+    const canvasWidth = Math.min(canvas.width, 960);
+    const canvasHeight = Math.round((canvas.height / canvas.width) * canvasWidth);
 
-    for (let i = 0; i < layerCount; i += frameStep) {
-      store.setCurrentLayer(i + 1);
-      const layerHeight = store.layerHeight * (i + 1);
-      store.setPlatformHeight(layerHeight);
-      store.setCuringLayerIndex(i);
+    const offscreen = document.createElement('canvas');
+    offscreen.width = canvasWidth;
+    offscreen.height = canvasHeight;
+    const ctx = offscreen.getContext('2d')!;
 
-      await new Promise((r) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            r(undefined);
-          });
-        });
+    const gif = new GIF({
+      workers: 1,
+      quality: 8,
+      width: canvasWidth,
+      height: canvasHeight,
+      workerScript: '/gif.worker.js',
+      repeat: 0,
+      background: '#0a0e14',
+    });
+
+    const totalFrames = Math.min(layerCount, Math.ceil(layerCount / frameStep));
+    let frameIndex = 0;
+
+    await new Promise<void>((resolve, reject) => {
+      gif.on('finished', (blob: Blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'sla_print_timelapse.gif';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        resolve();
       });
 
-      const frameData = await captureCanvasFrame(canvas, width, height);
-      frames.push(frameData);
-      setExportProgress(Math.round(((i + frameStep) / layerCount) * 50));
-    }
+      gif.on('progress', (p: number) => {
+        setExportProgress(50 + Math.round(p * 50));
+      });
+
+      function addNextFrame() {
+        if (frameIndex >= layerCount || frameIndex >= maxFrames * frameStep) {
+          gif.render();
+          return;
+        }
+
+        const layerIndex = frameIndex;
+        frameIndex += frameStep;
+
+        const layerH = store.modelOffsetY + (layerIndex + 1) * store.layerHeight;
+
+        store.setCurrentLayer(Math.min(layerIndex + 1, layerCount));
+        store.setPlatformHeight(layerH);
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+            ctx.drawImage(canvas, 0, 0, canvasWidth, canvasHeight);
+
+            gif.addFrame(offscreen, { delay: 10, copy: true });
+
+            setExportProgress(Math.round((frameIndex / maxFrames / frameStep) * 50));
+
+            setTimeout(addNextFrame, 50);
+          });
+        });
+      }
+
+      addNextFrame();
+    });
 
     store.setCurrentLayer(origLayer);
     store.setPlatformHeight(origPlatformH);
     store.setCuringLayerIndex(-1);
-
-    const gifBlob = await generateGifFromFrames(
-      frames,
-      10,
-      width,
-      height,
-      (state) => {
-        setExportProgress(50 + Math.round(state.progress / 2));
-      }
-    );
-
-    const url = URL.createObjectURL(gifBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'sla_print_timelapse.gif';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    store.setStatus(origStatus);
 
     setExporting(false);
     setExportProgress(0);
-    store.setStatus(origStatus);
-  }
+  }, [status]);
 
   return (
     <div
